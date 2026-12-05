@@ -1,0 +1,6 @@
+engine-source/src/.web-wasm/
+engine-source/src/.web-native/
+web-phase1/engine/
+web-phase1/native-test/
+web-engine-test/
+__pycache__/
