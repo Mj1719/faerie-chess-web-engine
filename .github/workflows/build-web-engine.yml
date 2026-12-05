@@ -1,0 +1,28 @@
+name: Build Faerie Chess Web Engine
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile classical WebAssembly engine
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src emscripten/emsdk:3.1.74 \
+            make -C engine-source/src -f Makefile_web wasm -j2
+      - name: Run WebAssembly regression tests
+        run: node web-phase1/tests/test-wasm.mjs
+      - name: Assemble diagnostic page
+        run: |
+          mkdir -p web-engine-test/engine
+          cp web-phase1/index.html web-phase1/engine-client.mjs web-phase1/engine-worker.mjs web-engine-test/
+          cp web-phase1/engine/faerie-engine.mjs web-phase1/engine/faerie-engine.wasm web-engine-test/engine/
+          cp engine-source/Copying.txt web-engine-test/COPYING.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: faerie-web-engine-test
+          path: web-engine-test/
+          if-no-files-found: error
