@@ -51,18 +51,39 @@ void selectVariant(const std::string& ini) {
     }
     previousIni = ini;
 }
-std::string run(const std::string& ini, const std::string& fen, const std::string& moves,
-                const std::string& mode, int limit) {
+// Reset on entry and scope exit: the same worker also runs unrestricted analysis.
+void resetStrength() {
+    Options["UCI_LimitStrength"] = std::string("false");
+    Options["Skill Level"] = std::string("20");
+    Options["UCI_Elo"] = std::string("1350");
+}
+struct StrengthScope {
+    ~StrengthScope() { resetStrength(); }
+};
+std::string runWithStrength(const std::string& ini, const std::string& fen, const std::string& moves,
+                            const std::string& mode, int limit, int elo) {
     if (!(mode == "position" || (mode == "perft" && limit >= 1 && limit <= 3)
        || (mode == "depth" && limit >= 1 && limit <= 20)
        || (mode == "nodes" && limit >= 1 && limit <= 2000000)
        || (mode == "movetime" && limit >= 100 && limit <= 10000)))
         return "ERROR: invalid bounded search mode/limit";
+    if (elo != 0 && (elo < 500 || elo > 2850 || elo % 50 != 0 ||
+        !(mode == "depth" || mode == "nodes" || mode == "movetime")))
+        return "ERROR: invalid computer strength";
     try {
-        initialize(); selectVariant(ini); Search::clear();
+        initialize(); resetStrength(); StrengthScope strengthScope;
+        if (elo != 0) {
+            Options["UCI_Elo"] = std::to_string(elo);
+            Options["UCI_LimitStrength"] = std::string("true");
+        }
+        selectVariant(ini); Search::clear();
         const auto* v = variants.find(Options["UCI_Variant"])->second;
         return UCI::web_position(fen.empty() ? v->startFen : fen, moves, mode, limit);
     } catch (const std::exception& e) { return std::string("ERROR: ") + e.what(); }
+}
+std::string run(const std::string& ini, const std::string& fen, const std::string& moves,
+                const std::string& mode, int limit) {
+    return runWithStrength(ini, fen, moves, mode, limit, 0);
 }
 std::string identify() { initialize(); return engine_info(true); }
 }
@@ -70,6 +91,7 @@ std::string identify() { initialize(); return engine_info(true); }
 EMSCRIPTEN_BINDINGS(faerie_web) {
     emscripten::function("identify", &identify);
     emscripten::function("run", &run);
+    emscripten::function("runWithStrength", &runWithStrength);
 }
 #else
 int main() {
@@ -78,7 +100,10 @@ int main() {
         && std::getline(std::cin, moves) && std::getline(std::cin, mode) && std::getline(std::cin, limit)) {
         std::ostringstream ini;
         if (!file.empty()) { std::ifstream f(file); if (!f) { std::cout << "@@BEGIN@@\nERROR: missing INI\n@@END@@\n"; continue; } ini << f.rdbuf(); }
-        std::cout << "@@BEGIN@@\n" << run(ini.str(), fen, moves, mode, std::stoi(limit)) << "\n@@END@@" << std::endl;
+        // Optional @Elo suffix is only for the native regression transport.
+        const auto sep = mode.find('@');
+        const int elo = sep == std::string::npos ? 0 : std::stoi(mode.substr(sep + 1));
+        std::cout << "@@BEGIN@@\n" << runWithStrength(ini.str(), fen, moves, mode.substr(0, sep), std::stoi(limit), elo) << "\n@@END@@" << std::endl;
     }
     if (initialized) Threads.set(0);
 }

@@ -370,8 +370,11 @@ void Thread::search() {
                                                 : shiftedElo / 143.4 + std::pow(shiftedElo / 500, 5),
                                  -20.0, 20.0) :
                         double(Options["Skill Level"]);
-  int intLevel = int(floatLevel) +
-                 ((floatLevel - int(floatLevel)) * 1024 > rng.rand<unsigned>() % 1024  ? 1 : 0);
+  // Floor, not truncation towards zero, so negative fractional levels
+  // interpolate between the correct adjacent integers as well.
+  const int lowerLevel = int(std::floor(floatLevel));
+  int intLevel = lowerLevel +
+                 ((floatLevel - lowerLevel) * 1024 > rng.rand<unsigned>() % 1024 ? 1 : 0);
   Skill skill(intLevel);
 
   // When playing with strength handicap enable MultiPV search that we will
